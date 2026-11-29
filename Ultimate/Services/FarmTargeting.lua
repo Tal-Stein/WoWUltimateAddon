@@ -67,14 +67,32 @@ function FT.Farmable(mob, level)
     and mob.level >= level - FM.MOB_BELOW and mob.level <= level + FM.MOB_ABOVE
 end
 
--- The farming line for a tooltip: "Grinding: Good · 31s per kill (24 kills)", or a prompt to farm it.
-function FT.TooltipLine(npcID)
+-- The farming lines for a tooltip, { text, r, g, b } each: the rating in its grade's color
+-- ("Grinding: Good  ·  31s per kill  ·  4g/hr"), then the fine print in gray ("+5s rare drops
+-- ·  24 kills"); or that it isn't rated yet, and how to rate it.
+local GRAY = 0.6
+function FT.TooltipLines(npcID)
   local v = FT.Value(npcID)
-  if not v then return L.FARM_TIP_UNRATED, 0.6, 0.6, 0.6 end
+  if not v then
+    return { { L.FARM_TIP_UNRATED, GRAY, GRAY, GRAY }, { L.FARM_TIP_UNRATED_HINT, GRAY, GRAY, GRAY } }
+  end
   local grade = FM.RankGrade(v.perKill, FT.Yardstick()) or "fair"
   local c = ns.GoldFarming.COLORS[grade]
-  return string.format(L.FARM_TIP_RATED, L["FARM_GRADE_" .. grade], ns.GoldFarming.MobValueText(v)),
-    c[1], c[2], c[3]
+  local main, detail = ns.GoldFarming.MobValueParts(v)
+  return { { string.format(L.FARM_TIP_RATED, L["FARM_GRADE_" .. grade], main), c[1], c[2], c[3] },
+    { detail, GRAY, GRAY, GRAY } }
+end
+
+-- The first of them (text, r, g, b).
+function FT.TooltipLine(npcID)
+  local l = FT.TooltipLines(npcID)[1]
+  return l[1], l[2], l[3], l[4]
+end
+
+-- All of a mob's farming lines and best drops, added to a tooltip.
+function FT.AddTo(tt, npcID)
+  for _, l in ipairs(FT.TooltipLines(npcID)) do tt:AddLine(l[1], l[2], l[3], l[4]) end
+  if tt.AddDoubleLine then FT.AddDrops(tt, npcID) end
 end
 
 -- A mob's best drops under its rating: "  Linen Cloth  30%" (from ForeverDB).
@@ -100,11 +118,7 @@ function FT.Candidates(mobs)
         name = mob.name, level = mob.level, healthPct = mob.healthPct, count = 1, mobs = { mob },
         kind = "farm", gold = v and v.perKill or nil,
         goldGrade = v and FM.RankGrade(v.perKill, yard) or nil,
-        tooltip = function(tt)
-          local text, r, g, b = FT.TooltipLine(npcID)
-          tt:AddLine(text, r, g, b)
-          FT.AddDrops(tt, npcID)
-        end,
+        tooltip = function(tt) FT.AddTo(tt, npcID) end,
       }
     end
   end

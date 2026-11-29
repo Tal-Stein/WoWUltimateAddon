@@ -164,15 +164,24 @@ local function profLine()
   return table.concat(parts, "  ·  ")
 end
 
--- "50c per kill · 1g/hr  +20c rare drops (Forever data; yours: 40c over 3 kills)"
-local function mobValueText(v)
-  local text = string.format(L.FARM_PER_KILL, money(v.perKill))
+-- A mob's value in two parts: what it gives ("50c per kill · 1g/hr") and the fine print
+-- ("+20c rare drops · Forever data · yours: 40c over 3 kills"), so tooltips can put them on two
+-- lines.
+function G.MobValueParts(v)
+  local main = string.format(L.FARM_PER_KILL, money(v.perKill))
   local hour = FM.PerHour(v.perKill, ns.KillLog.Pace())
-  if hour then text = text .. "  ·  " .. string.format(L.FARM_PER_HOUR, money(hour)) end
-  if (v.rare or 0) >= 1 then text = text .. "  |cff808080" .. string.format(L.FARM_RARE, money(v.rare)) .. "|r" end
-  local whose = v.source == "forever" and L.FARM_FROM_FOREVER or string.format(L.FARM_KILLS, v.kills or 0)
-  if v.own then whose = whose .. "; " .. string.format(L.FARM_YOURS, money(v.own.perKill), v.own.kills) end
-  return text .. "  |cff808080(" .. whose .. ")|r"
+  if hour then main = main .. "  ·  " .. string.format(L.FARM_PER_HOUR, money(hour)) end
+  local detail = {}
+  if (v.rare or 0) >= 1 then detail[#detail + 1] = string.format(L.FARM_RARE, money(v.rare)) end
+  detail[#detail + 1] = v.source == "forever" and L.FARM_FROM_FOREVER or string.format(L.FARM_KILLS, v.kills or 0)
+  if v.own then detail[#detail + 1] = string.format(L.FARM_YOURS, money(v.own.perKill), v.own.kills) end
+  return main, table.concat(detail, "  ·  ")
+end
+
+-- Both on one line, for the panel beside the map.
+local function mobValueText(v)
+  local main, detail = G.MobValueParts(v)
+  return main .. "  |cff808080(" .. detail .. ")|r"
 end
 G.MobValueText = mobValueText
 
@@ -574,9 +583,7 @@ local function areaEnter(self)
   local levels = e.minLevel == e.maxLevel and tostring(e.minLevel) or (e.minLevel .. "-" .. e.maxLevel)
   GameTooltip:SetText(string.format("%s (%s)", e.name or "?", levels), c.r, c.g, c.b)
   GameTooltip:AddLine(string.format(L.FARM_LIVE_HERE, e.count), 1, 1, 1)
-  local text, r, g, b = ns.FarmTargeting.TooltipLine(e.npcID)
-  GameTooltip:AddLine(text, r, g, b)
-  ns.FarmTargeting.AddDrops(GameTooltip, e.npcID)
+  ns.FarmTargeting.AddTo(GameTooltip, e.npcID)
   GameTooltip:Show()
 end
 
@@ -1006,9 +1013,7 @@ local function onUnitTooltip(tooltip, data)
     local m = ns.Nameplates:Snapshot(unit)
     if not m or not ns.FarmTargeting.Farmable(m, ns.Safe.read(UnitLevel, "player") or 1) then return end
   end
-  local text, r, g, b = ns.FarmTargeting.TooltipLine(npcID)
-  tooltip:AddLine(text, r, g, b)
-  if tooltip.AddDoubleLine then ns.FarmTargeting.AddDrops(tooltip, npcID) end
+  ns.FarmTargeting.AddTo(tooltip, npcID)
 end
 
 local tooltipHooked = false

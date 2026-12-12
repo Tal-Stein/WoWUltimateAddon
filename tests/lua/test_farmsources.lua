@@ -49,6 +49,8 @@ C_AddOns = {
       gold = { [116] = { 7, 2, 15, 16 } },
       drop = { [2589] = { 116, 2972, 117, 5 }, [1019] = { 116, 6600 } },
       skin = { [2318] = { 116, 900 } },
+      item = { [14001] = { "Pattern: Brightcloth Gloves", 2, 0, nil, 9, 2 },
+        [14002] = { "Brightcloth Gloves", 2, 40, 35, 4, 1 } },
     }
     return true
   end,
@@ -220,6 +222,10 @@ describe("ForeverDB", function()
     assertEq(UltimateDB.farmForeverDB.version, "2026-11-27")
     assertEq(foreverLoads, 1)
   end)
+  it("knows what gear a recipe makes", function()
+    assertEq(FS.CraftedItem(14001), 14002)
+    assertNil(FS.CraftedItem(2589))
+  end)
   it("isn't loaded again until its version changes", function()
     FS.Forever(); FS.Forever()
     assertEq(foreverLoads, 1)
@@ -268,6 +274,17 @@ describe("Caching", function()
     FS.MobValue(116)
     assertEq(calls, 2)
     ns.Farming.DataMobValue = oldMV
+  end)
+  it("reads ForeverDB again once for a copy kept before recipes were added", function()
+    local loads = foreverLoads
+    UltimateDB.farmForeverDB.format = nil
+    FS.Bump(true)
+    __advance(1, true)
+    FS.CraftedItem(14001)
+    assertEq(foreverLoads, loads + 1)
+    __advance(1, true)
+    assertEq(FS.CraftedItem(14001), 14002)
+    assertEq(foreverLoads, loads + 1, "and not again")
   end)
   it("doesn't reload a newer ForeverDB within a week of reading one", function()
     local loads = foreverLoads

@@ -24,6 +24,7 @@ Logic\Grid.lua
 Logic\ChatPlan.lua
 Logic\FlightTime.lua
 Logic\Farming.lua
+Logic\Recipes.lua
 Core\Init.lua
 Core\Safe.lua
 Core\Combat.lua
@@ -60,6 +61,7 @@ Modules\QuestItems.lua
 Modules\FocusedChat.lua
 Modules\FlightTimes.lua
 Modules\GoldFarming.lua
+Modules\RecipeCompare.lua
 Settings\Builder.lua
 Settings\Lists.lua
 Settings\Panel.lua

@@ -411,10 +411,14 @@ local function foreverDone(data)
   FS.Bump(true)
 end
 
+-- What the kept copy holds; a copy of another format is read again (2: recipes added).
+local FOREVER_FORMAT = 2
+
 local function convertForever(version)
   local db = _G.ForeverDB
   if type(db) ~= "table" or type(db.drop) ~= "table" then foreverBuilding = false; return end
-  local data = { version = version, gold = {}, drops = {}, skins = {} }
+  local data = { version = version, format = FOREVER_FORMAT, gold = {}, drops = {}, skins = {},
+    recipes = ns.Recipes.Map(db.item) }
   for npcID, g in pairs(db.gold or {}) do
     if type(g) == "table" and g[1] then data.gold[npcID] = { g[1], g[2], g[3], g[4] } end
   end
@@ -452,11 +456,12 @@ end
 function FS.Forever()
   local version = FS.ForeverVersion()
   if not version then return nil end
-  if forever and forever.version == version then return forever end
+  if forever and forever.version == version and forever.format == FOREVER_FORMAT then return forever end
   local cache = ns.global and ns.global.farmForeverDB
-  if cache and cache.version == version then forever = cache; return forever end
+  local current = cache and cache.format == FOREVER_FORMAT
+  if current and cache.version == version then forever = cache; return forever end
   -- A newer ForeverDB: keep the copy we have until it's a week old (loading it is the cost).
-  if cache and cache.builtAt and time() - cache.builtAt < FOREVER_MAX_AGE then forever = cache; return forever end
+  if current and cache.builtAt and time() - cache.builtAt < FOREVER_MAX_AGE then forever = cache; return forever end
   if not foreverBuilding and not ns.Safe.read(InCombatLockdown) then
     local load = C_AddOns and C_AddOns.LoadAddOn or LoadAddOn
     if load then
@@ -470,6 +475,13 @@ function FS.Forever()
     end
   end
   return cache -- the previous version's meanwhile, if any
+end
+
+-- The gear a recipe item makes (its item ID), from ForeverDB; nil when it makes none or
+-- ForeverDB isn't read yet.
+function FS.CraftedItem(recipeID)
+  local d = FS.Forever()
+  return d and d.recipes and d.recipes[recipeID] or nil
 end
 
 local function foreverEntry(npcID)

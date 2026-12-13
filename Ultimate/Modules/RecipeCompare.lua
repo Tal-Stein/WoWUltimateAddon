@@ -2,10 +2,10 @@ local ADDON, ns = ...
 local L = ns.L
 
 -- Recipe Compare: hovering a recipe for gear (at a vendor, in your bags, in the crafting window)
--- says "Hold Shift to compare"; holding Shift shows the gear it makes beside the tooltip, with the
--- game's own comparison against what you wear in that slot. Gear in the crafting window is
--- compared in place, since its tooltip already shows the item. What a recipe item makes comes from
--- ForeverDB (ns.Recipes, via FarmSources' kept copy).
+-- says "Hold Shift to compare"; holding Shift shows the game's own comparison of the gear it makes
+-- against what you wear in that slot, beside the recipe's tooltip (which already shows the gear
+-- itself). Gear in the crafting window is compared in place, since its tooltip is the item's.
+-- What a recipe item makes comes from ForeverDB (ns.Recipes, via FarmSources' kept copy).
 local RCm = {}
 ns.RecipeCompare = RCm
 
@@ -40,30 +40,28 @@ local function equippable(itemID)
   return C_Item and C_Item.IsEquippableItem and read(C_Item.IsEquippableItem, itemID) and true or false
 end
 
--- A tooltip from the game's own template (the shopping one where there is one).
-local function newTooltip(name, template)
-  local ok, tip = pcall(CreateFrame, "GameTooltip", name, UIParent, template)
+-- A tooltip from the game's shopping template (the one its comparisons use).
+local function newTooltip(name)
+  local ok, tip = pcall(CreateFrame, "GameTooltip", name, UIParent, "ShoppingTooltipTemplate")
   if not ok or not tip then tip = CreateFrame("GameTooltip", name, UIParent, "GameTooltipTemplate") end
   if tip.SetFrameStrata then tip:SetFrameStrata("TOOLTIP") end
   return tip
 end
 
--- The tooltip showing what a recipe makes, beside the recipe's. The game's comparison draws into
--- a tooltip's own pair of comparison tooltips (tooltip.shoppingTooltips, as GameTooltip and
--- ItemRefTooltip have): this one gets its own, so it never takes the game's.
-local function craftedTip()
-  if RCm.tip then return RCm.tip end
-  local tip = newTooltip("UltimateCraftedTooltip", "GameTooltipTemplate")
-  tip.shoppingTooltips = {
-    newTooltip("UltimateCraftedShoppingTooltip1", "ShoppingTooltipTemplate"),
-    newTooltip("UltimateCraftedShoppingTooltip2", "ShoppingTooltipTemplate"),
-  }
-  RCm.tip = tip
-  return tip
+-- The game's comparison draws into a tooltip's own pair of comparison tooltips
+-- (tooltip.shoppingTooltips) and places them beside an anchor. The recipe's comparison gets its
+-- own pair, on a small frame riding on the recipe's tooltip: while you hover, bags refresh the
+-- tooltip and run the game's comparison of the recipe itself, which would clear the main pair.
+local function holder()
+  if RCm.holder then return RCm.holder end
+  local h = CreateFrame("Frame", "UltimateRecipeCompareHolder", GameTooltip)
+  h:SetSize(1, 1)
+  h:SetPoint("TOPLEFT", GameTooltip, "TOPLEFT")
+  h.shoppingTooltips = { newTooltip("UltimateRecipeShoppingTooltip1"), newTooltip("UltimateRecipeShoppingTooltip2") }
+  RCm.holder = h
+  return h
 end
 
--- Hides the comparison drawn for owner (the game sets its comparison up afresh each time, so
--- nothing of its own needs resetting).
 local function hideShopping(owner)
   for _, t in ipairs(owner and owner.shoppingTooltips or {}) do
     if t.GetOwner and t:GetOwner() == owner and t.Hide then t:Hide() end
@@ -71,12 +69,22 @@ local function hideShopping(owner)
 end
 
 function RCm.Hide()
-  RCm.showing = nil
-  if RCm.tip and RCm.tip:IsShown() then
-    hideShopping(RCm.tip)
-    RCm.tip:Hide()
+  if RCm.holder then
+    for _, t in ipairs(RCm.holder.shoppingTooltips) do t:Hide() end
   end
   if RCm.state and RCm.state.inPlace then hideShopping(RCm.state.tooltip) end
+end
+
+local function hyperlink(itemID)
+  local link
+  if C_Item and C_Item.GetItemInfo then
+    local ok, _, l = pcall(C_Item.GetItemInfo, itemID)
+    if ok then link = l end
+  end
+  if type(link) == "string" and not ns.Safe.isSecret(link) and link ~= "" then return link end
+  -- Not known to the game yet: ask for it (the tooltip refreshes), comparing by its ID meanwhile.
+  if C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, itemID) end
+  return "item:" .. itemID
 end
 
 -- Show (Shift held) or put away the comparison for what the shown tooltip is about.
@@ -87,22 +95,13 @@ function RCm.Update()
     if type(GameTooltip_ShowCompareItem) == "function" then pcall(GameTooltip_ShowCompareItem, s.tooltip) end
     return
   end
-  if RCm.showing == s.crafted and RCm.tip and RCm.tip:IsShown() then return end
-  local tip = craftedTip()
-  tip:SetOwner(s.tooltip, "ANCHOR_NONE")
-  tip:ClearAllPoints()
-  -- Beside the recipe's tooltip, on the side with room; the game puts its comparison beyond.
-  local right = s.tooltip.GetRight and s.tooltip:GetRight()
-  local screen = UIParent.GetWidth and UIParent:GetWidth()
-  if type(right) == "number" and type(screen) == "number" and right > screen * 0.6 then
-    tip:SetPoint("TOPRIGHT", s.tooltip, "TOPLEFT", -2, 0)
-  else
-    tip:SetPoint("TOPLEFT", s.tooltip, "TOPRIGHT", 2, 0)
+  local item = { hyperlink = hyperlink(s.crafted) }
+  local api = C_TooltipComparison
+  if type(api) == "table" and type(api.CompareItem) == "function" then
+    pcall(api.CompareItem, item, holder(), s.tooltip)
+  elseif type(TooltipComparisonManager) == "table" then
+    pcall(TooltipComparisonManager.CompareItem, TooltipComparisonManager, item, holder(), s.tooltip)
   end
-  tip:SetItemByID(s.crafted)
-  tip:Show()
-  RCm.showing = s.crafted
-  if type(GameTooltip_ShowCompareItem) == "function" then pcall(GameTooltip_ShowCompareItem, tip) end
 end
 
 -- An item tooltip being filled: is it a recipe for gear, or gear in the crafting window?

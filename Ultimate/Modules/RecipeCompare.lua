@@ -40,19 +40,33 @@ local function equippable(itemID)
   return C_Item and C_Item.IsEquippableItem and read(C_Item.IsEquippableItem, itemID) and true or false
 end
 
--- The tooltip showing what a recipe makes, beside the recipe's.
+-- A tooltip from the game's own template (the shopping one where there is one).
+local function newTooltip(name, template)
+  local ok, tip = pcall(CreateFrame, "GameTooltip", name, UIParent, template)
+  if not ok or not tip then tip = CreateFrame("GameTooltip", name, UIParent, "GameTooltipTemplate") end
+  if tip.SetFrameStrata then tip:SetFrameStrata("TOOLTIP") end
+  return tip
+end
+
+-- The tooltip showing what a recipe makes, beside the recipe's. The game's comparison draws into
+-- a tooltip's own pair of comparison tooltips (tooltip.shoppingTooltips, as GameTooltip and
+-- ItemRefTooltip have): this one gets its own, so it never takes the game's.
 local function craftedTip()
   if RCm.tip then return RCm.tip end
-  local tip = CreateFrame("GameTooltip", "UltimateCraftedTooltip", UIParent, "GameTooltipTemplate")
-  if tip.SetFrameStrata then tip:SetFrameStrata("TOOLTIP") end
+  local tip = newTooltip("UltimateCraftedTooltip", "GameTooltipTemplate")
+  tip.shoppingTooltips = {
+    newTooltip("UltimateCraftedShoppingTooltip1", "ShoppingTooltipTemplate"),
+    newTooltip("UltimateCraftedShoppingTooltip2", "ShoppingTooltipTemplate"),
+  }
   RCm.tip = tip
   return tip
 end
 
+-- Hides the comparison drawn for owner (the game sets its comparison up afresh each time, so
+-- nothing of its own needs resetting).
 local function hideShopping(owner)
-  for _, name in ipairs({ "ShoppingTooltip1", "ShoppingTooltip2" }) do
-    local t = _G[name]
-    if t and t.GetOwner and t:GetOwner() == owner and t.Hide then t:Hide() end
+  for _, t in ipairs(owner and owner.shoppingTooltips or {}) do
+    if t.GetOwner and t:GetOwner() == owner and t.Hide then t:Hide() end
   end
 end
 

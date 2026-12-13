@@ -7,8 +7,13 @@ Enum.TooltipDataType = Enum.TooltipDataType or { Item = 0, Unit = 2 }
 local shift = false
 IsShiftKeyDown = function() return shift end
 GetCVarBool = function() return false end
-local compared = {}
+local compared, requests = {}, {}
 GameTooltip_ShowCompareItem = function(tt) compared[#compared + 1] = tt end
+-- The game's comparison: item, the tooltip whose pair it draws into, what to place them beside.
+C_TooltipComparison = { CompareItem = function(item, tooltip, anchor)
+  requests[#requests + 1] = { item = item, tooltip = tooltip, anchor = anchor }
+  for _, t in ipairs(tooltip.shoppingTooltips) do t:Show() end
+end }
 local equippable = { [14002] = true, [2851] = true }
 C_Item = C_Item or {}
 C_Item.IsEquippableItem = function(id) return equippable[id] == true end
@@ -22,7 +27,7 @@ local RCm = ns.RecipeCompare
 ns.FarmSources.CraftedItem = function(id) return ({ [14001] = 14002 })[id] end
 
 local function hover(itemID, owner)
-  lines, compared = {}, {}
+  lines, compared, requests = {}, {}, {}
   GameTooltip.owner = owner
   GameTooltip.shown = true
   post(GameTooltip, { id = itemID })
@@ -38,30 +43,43 @@ describe("Comparing what a recipe makes", function()
     assertEq(lines, { ns.L.RECIPE_COMPARE_HINT })
     assertEq(#compared, 0)
   end)
-  it("shows the gear beside the recipe and compares it while Shift is held", function()
+  it("compares the gear it makes with yours beside the recipe while Shift is held", function()
     setShift(true)
-    local tip = RCm.tip
-    assertTrue(tip and tip.shown, "the crafted item's tooltip")
-    assertEq(RCm.showing, 14002)
-    assertEq(compared, { tip })
-    -- the game's comparison draws into the tooltip's own pair (tooltip.shoppingTooltips)
-    assertEq(#tip.shoppingTooltips, 2)
-    assertTrue(tip.shoppingTooltips[1] ~= tip.shoppingTooltips[2])
+    assertEq(#requests, 1)
+    local r = requests[1]
+    assertTrue(r.item.hyperlink:find("item:14002", 1, true) ~= nil, r.item.hyperlink)
+    assertEq(r.anchor, GameTooltip, "beside the recipe's tooltip")
+    -- its own pair, so the game comparing the recipe itself (bags do, every moment) can't clear it
+    assertEq(#r.tooltip.shoppingTooltips, 2)
+    assertTrue(r.tooltip.shoppingTooltips[1] ~= ShoppingTooltip1)
+    assertEq(#compared, 0, "the game's own comparison isn't used")
+  end)
+  it("compares by the gear's full link once the game knows the item", function()
+    local link = "|cff1eff00|Hitem:14002::::::::40:::::|h[Brightcloth Gloves]|h|r"
+    C_Item.GetItemInfo = function(id) if id == 14002 then return "Brightcloth Gloves", link end end
+    requests = {}
+    setShift(false); setShift(true)
+    assertEq(requests[1].item.hyperlink, link)
+    C_Item.GetItemInfo = nil
+  end)
+  it("doesn't show the gear a second time: the recipe's tooltip already does", function()
+    assertNil(RCm.tip)
   end)
   it("puts it away when Shift is let go, and when the tooltip closes", function()
+    local pair = requests[1].tooltip.shoppingTooltips
     setShift(false)
-    assertFalse(RCm.tip.shown)
+    assertFalse(pair[1].shown)
     setShift(true)
-    assertTrue(RCm.tip.shown)
+    assertTrue(pair[1].shown)
     GameTooltip:GetScript("OnHide")(GameTooltip)
-    assertFalse(RCm.tip.shown)
+    assertFalse(pair[1].shown)
     setShift(false)
   end)
   it("compares at once when Shift is already down", function()
     shift = true
     hover(14001, UIParent)
     assertEq(lines, {}, "no hint needed")
-    assertTrue(RCm.tip.shown)
+    assertEq(#requests, 1)
     shift = false
     GameTooltip:GetScript("OnHide")(GameTooltip)
   end)
@@ -70,8 +88,8 @@ describe("Comparing what a recipe makes", function()
     hover(2851, craftButton)
     assertEq(lines, { ns.L.RECIPE_COMPARE_HINT })
     setShift(true)
-    assertEq(compared, { GameTooltip })
-    assertFalse(RCm.tip.shown, "the tooltip already shows the item")
+    assertEq(compared, { GameTooltip }, "the game's own comparison of the item shown")
+    assertEq(#requests, 0)
     setShift(false)
     GameTooltip:GetScript("OnHide")(GameTooltip)
   end)
@@ -91,7 +109,7 @@ describe("Comparing what a recipe makes", function()
     hover(14001, UIParent)
     post(GameTooltip, { id = 14002 })
     setShift(true)
-    assertEq(RCm.showing, 14002)
+    assertTrue(requests[1].item.hyperlink:find("item:14002", 1, true) ~= nil)
     setShift(false)
     GameTooltip:GetScript("OnHide")(GameTooltip)
   end)
@@ -109,7 +127,7 @@ describe("Comparing what a recipe makes", function()
     hover(14001, UIParent)
     assertEq(lines, {})
     setShift(true)
-    assertTrue(RCm.tip.shown)
+    assertEq(#requests, 1)
     setShift(false)
     GameTooltip:GetScript("OnHide")(GameTooltip)
     ns.Menu.Set("recipeCompare.hint", true)
